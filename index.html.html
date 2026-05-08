@@ -1,0 +1,395 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>World Map — Dot Matrix</title>
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<style>
+  @font-face {
+    font-family: "Axiforma";
+    src: url("fonts/Axiforma-Light.ttf") format("truetype");
+    font-weight: 300;
+    font-style: normal;
+    font-display: swap;
+  }
+  @font-face {
+    font-family: "Axiforma";
+    src: url("fonts/Axiforma-SemiBold.ttf") format("truetype");
+    font-weight: 600;
+    font-style: normal;
+    font-display: swap;
+  }
+  :root {
+    --bg: #191919;
+    --ink: #f4f5f7;
+    --muted: #6b7280;
+    --dot-color: #ffffff;
+    --highlight: #ffd66b;        /* peak — brighter, lifted amber */
+    --highlight-base: #ffb000;   /* base amber */
+    --dot: 4px;
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: "Axiforma", system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .section {
+    min-height: 100vh;
+    padding: 96px 48px 120px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 56px;
+  }
+
+  .heading {
+    text-align: center;
+    max-width: 880px;
+  }
+  .title {
+    font-family: "Axiforma", system-ui, sans-serif;
+    font-weight: 600;
+    font-size: 32px;
+    letter-spacing: -0.005em;
+    margin: 0 0 20px;
+    line-height: 1.2;
+    color: #ffffff;
+  }
+  .sub {
+    font-family: "Axiforma", system-ui, sans-serif;
+    font-weight: 300;
+    color: #c9ccd2;
+    font-size: 16px;
+    line-height: 1.7;
+    margin: 0;
+    max-width: 820px;
+    margin-left: auto;
+    margin-right: auto;
+  }
+
+  .map-wrap {
+    position: relative;
+    width: 100%;
+    max-width: 1280px;
+    aspect-ratio: 2 / 1;
+  }
+
+  svg.map {
+    width: 100%;
+    height: 100%;
+    display: block;
+    overflow: visible;
+  }
+
+  .dot {
+    fill: var(--dot-color);
+    fill-opacity: 0.42;
+    transition: fill 220ms ease, fill-opacity 220ms ease;
+  }
+  .dot.hl {
+    fill: var(--highlight-base);
+    fill-opacity: 1;
+    animation: ambient 2.6s ease-in-out infinite;
+  }
+  /* Stagger the breathing so each country pulses on its own beat */
+  .country.hl:nth-of-type(3n)   .dot.hl { animation-delay: -0.4s; }
+  .country.hl:nth-of-type(3n+1) .dot.hl { animation-delay: -1.2s; }
+  .country.hl:nth-of-type(3n+2) .dot.hl { animation-delay: -1.9s; }
+
+  /* Breathing: fill-only keyframes, no filter — stays cheap with hundreds of dots */
+  @keyframes ambient {
+    0%, 100% { fill: var(--highlight-base); }
+    50%      { fill: #fff2c2; }
+  }
+
+  .country { cursor: default; }
+  .country.hl { cursor: pointer; }
+
+  /* Hover: drop-shadow on only one country at a time — cost is bounded */
+  .country.hl:hover .dot {
+    animation: none;
+    fill: #fff2c2;
+    filter: drop-shadow(0 0 6px rgba(255, 214, 107, 0.95));
+  }
+
+  /* Invisible hit-hull so anywhere over the landmass triggers hover */
+  .hit {
+    fill: #000;
+    fill-opacity: 0;
+    pointer-events: all;
+    cursor: pointer;
+  }
+  .country .dot,
+  .country .dot.hl {
+    pointer-events: none;
+  }
+
+  /* Tooltip */
+  .tip {
+    position: absolute;
+    pointer-events: none;
+    background: #ffffff;
+    color: #191919;
+    padding: 8px 12px 8px 10px;
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-family: "Axiforma", system-ui, sans-serif;
+    font-weight: 600;
+    font-size: 14px;
+    letter-spacing: 0.005em;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45), 0 2px 6px rgba(0, 0, 0, 0.25);
+    transform: translate(-50%, calc(-100% - 14px));
+    opacity: 0;
+    transition: opacity 160ms ease;
+    white-space: nowrap;
+    z-index: 5;
+  }
+  .tip.show { opacity: 1; }
+  .tip::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    bottom: -5px;
+    width: 10px;
+    height: 10px;
+    background: #ffffff;
+    transform: translateX(-50%) rotate(45deg);
+    border-radius: 2px;
+  }
+  .tip .flag {
+    width: 22px;
+    height: 16px;
+    border-radius: 3px;
+    object-fit: cover;
+    box-shadow: 0 0 0 1px rgba(0,0,0,0.08);
+    flex: 0 0 auto;
+  }
+
+  .loading {
+    color: #6b7280;
+    font-size: 14px;
+    font-style: italic;
+  }
+
+  /* Interaction hint — small circular icon over USA, hides while hovering */
+  .hint {
+    position: absolute;
+    left: 23%;
+    top: 28%;
+    width: 32px;
+    height: 32px;
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.96);
+    color: #191919;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+    opacity: 0;
+    transition: opacity 320ms ease;
+    animation: hint-pulse 2.4s ease-in-out infinite;
+    z-index: 4;
+  }
+  .hint.show { opacity: 1; }
+  .hint svg { width: 16px; height: 16px; color: #191919; display: block; }
+  .hint::before {
+    content: "";
+    position: absolute;
+    inset: -4px;
+    border-radius: 50%;
+    box-shadow: 0 0 0 0 rgba(255, 176, 0, 0.55);
+    animation: hint-ring 2.4s ease-out infinite;
+  }
+  @keyframes hint-pulse {
+    0%, 100% { transform: translate(-50%, -50%) scale(1); }
+    50%      { transform: translate(-50%, -50%) scale(1.08); }
+  }
+  @keyframes hint-ring {
+    0%   { box-shadow: 0 0 0 0 rgba(255, 176, 0, 0.55); }
+    70%  { box-shadow: 0 0 0 14px rgba(255, 176, 0, 0); }
+    100% { box-shadow: 0 0 0 0 rgba(255, 176, 0, 0); }
+  }
+</style>
+</head>
+<body>
+  <section class="section" data-screen-label="01 World Map">
+    <header class="heading">
+      <h1 class="title">Global Presence, Across 5 Continents</h1>
+      <p class="sub">We have been trusted by buyers across five continents since 1992, supplying major markets including the USA, Japan, Canada, France, Australia and the UAE. Every market we serve is a relationship built on consistent quality, reliable delivery and over 30 years of export experience.</p>
+    </header>
+
+    <div class="map-wrap" id="mapWrap">
+      <div class="loading" id="loading">Rendering map…</div>
+      <svg class="map" id="map" viewBox="0 0 1000 500" preserveAspectRatio="xMidYMid meet" aria-label="Dot matrix world map"></svg>
+      <div class="tip" id="tip" role="tooltip" aria-hidden="true">
+        <img class="flag" id="tipFlag" alt="" />
+        <span id="tipName"></span>
+      </div>
+      <div class="hint show" id="hint" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M9 9 a3 3 0 1 1 4.5 2.6 c-1 0.6 -1.5 1.2 -1.5 2.4"/>
+          <circle cx="12" cy="17.5" r="0.6" fill="currentColor" stroke="none"/>
+        </svg>
+      </div>
+    </div>
+
+  </section>
+
+<!--
+  Lightweight build:
+  • d3-geo only (~50KB vs 280KB full d3) for Equirectangular fitSize, geoContains, geoBounds, geoPath.
+  • topojson-client (~5KB) to decode the arc atlas.
+  • Fill-only breathing keyframes — no per-frame drop-shadow rasterization.
+  • Row-based bbox prefilter cuts most polygon checks at startup.
+  • Single innerHTML write instead of thousands of createElementNS calls.
+  • Cached map rect; only recalculated on resize / scroll.
+-->
+<script src="https://unpkg.com/d3-array@3.2.4/dist/d3-array.min.js"></script>
+<script src="https://unpkg.com/d3-geo@3.1.1/dist/d3-geo.min.js"></script>
+<script src="https://unpkg.com/topojson-client@3.1.0/dist/topojson-client.min.js"></script>
+<script>
+(async function () {
+  const HIGHLIGHT = {
+    "360": { name: "Indonesia",            iso2: "id" },
+    "392": { name: "Japan",                iso2: "jp" },
+    "036": { name: "Australia",            iso2: "au" },
+    "554": { name: "New Zealand",          iso2: "nz" },
+    "784": { name: "United Arab Emirates", iso2: "ae" },
+    "710": { name: "South Africa",         iso2: "za" },
+    "250": { name: "France",               iso2: "fr" },
+    "124": { name: "Canada",               iso2: "ca" },
+    "840": { name: "United States",        iso2: "us" }
+  };
+  const hl = id => HIGHLIGHT[String(id).padStart(3, "0")] || HIGHLIGHT[String(id)];
+
+  const svg    = document.getElementById("map");
+  const wrap   = document.getElementById("mapWrap");
+  const tip    = document.getElementById("tip");
+  const tipName = document.getElementById("tipName");
+  const tipFlag = document.getElementById("tipFlag");
+  const loading = document.getElementById("loading");
+
+  const W = 1000, H = 500;
+  const STEP = 6.2;
+  const DOT_R = 1.7;
+
+  const topo = await fetch("https://unpkg.com/world-atlas@2.0.2/countries-110m.json").then(r => r.json());
+  const countries = topojson.feature(topo, topo.objects.countries).features;
+
+  // Trim French Guiana / Réunion off France — keep mainland Europe only.
+  const FRA_BOX = { lonMin: -6, lonMax: 10, latMin: 40, latMax: 52 };
+  for (const f of countries) {
+    if (String(f.id) !== "250") continue;
+    const inFra = ring => ring.some(([lo, la]) =>
+      lo >= FRA_BOX.lonMin && lo <= FRA_BOX.lonMax && la >= FRA_BOX.latMin && la <= FRA_BOX.latMax);
+    if (f.geometry.type === "MultiPolygon")
+      f.geometry.coordinates = f.geometry.coordinates.filter(p => inFra(p[0]));
+    else if (f.geometry.type === "Polygon" && !inFra(f.geometry.coordinates[0]))
+      f.geometry.coordinates = [];
+  }
+
+  const projection = d3.geoEquirectangular().fitSize([W, H], { type: "Sphere" });
+  const geoPath    = d3.geoPath(projection);
+
+  // Pre-compute bounds + meta once. Skip Antarctica (id 010).
+  const idx = countries
+    .filter(f => String(f.id).padStart(3, "0") !== "010")
+    .map(f => {
+      const b = d3.geoBounds(f); // [[w,s],[e,n]]
+      return { f, b, id: f.id, m: hl(f.id) };
+    });
+
+  function inBox(b, lon, lat) {
+    const [[w, s], [e, n]] = b;
+    if (lat < s || lat > n) return false;
+    return w <= e ? (lon >= w && lon <= e) : (lon >= w || lon <= e);
+  }
+
+  // Group dots by country, with row-prefilter to cut most polygon checks.
+  const groups = new Map();
+  for (let py = STEP / 2; py < H; py += STEP) {
+    const [, lat] = projection.invert([0, py]);
+    const row = idx.filter(c => lat >= c.b[0][1] && lat <= c.b[1][1]);
+    for (let px = STEP / 2; px < W; px += STEP) {
+      const [lon] = projection.invert([px, py]);
+      let hit = null;
+      for (const c of row) {
+        if (!inBox(c.b, lon, lat)) continue;
+        if (d3.geoContains(c.f, [lon, lat])) { hit = c; break; }
+      }
+      if (!hit) continue;
+      let g = groups.get(hit.id);
+      if (!g) groups.set(hit.id, g = { dots: [], meta: hit.m, feat: hit.f });
+      g.dots.push(px, py);
+    }
+  }
+
+  // Single innerHTML write — far cheaper than thousands of createElementNS calls.
+  const parts = [];
+  for (const [, { dots, meta, feat }] of groups) {
+    const cls  = meta ? "country hl" : "country";
+    const dCls = meta ? "dot hl"     : "dot";
+    let g = `<g class="${cls}"`;
+    if (meta) g += ` data-name="${meta.name}" data-iso2="${meta.iso2}"`;
+    g += ">";
+    for (let i = 0; i < dots.length; i += 2)
+      g += `<circle class="${dCls}" cx="${dots[i].toFixed(1)}" cy="${dots[i+1].toFixed(1)}" r="${DOT_R}"/>`;
+    if (meta) g += `<path class="hit" d="${geoPath(feat)}"/>`;
+    g += "</g>";
+    parts.push(g);
+  }
+  svg.innerHTML = parts.join("");
+  loading.remove();
+
+  // Hover — use cached rect; only refresh on resize/scroll.
+  let rect = wrap.getBoundingClientRect();
+  const refreshRect = () => { rect = wrap.getBoundingClientRect(); };
+  addEventListener("resize", refreshRect, { passive: true });
+  addEventListener("scroll", refreshRect, { passive: true });
+
+  const hint = document.getElementById("hint");
+  let activeCountry = null;
+
+  const moveTip = e => {
+    tip.style.left = (e.clientX - rect.left) + "px";
+    tip.style.top  = (e.clientY - rect.top)  + "px";
+  };
+
+  svg.querySelectorAll(".country.hl").forEach(g => {
+    g.addEventListener("mouseenter", e => {
+      if (hint) hint.classList.remove("show");
+      activeCountry = g;
+      tipName.textContent = g.dataset.name;
+      tipFlag.src = `https://flagcdn.com/w40/${g.dataset.iso2}.png`;
+      tipFlag.alt = g.dataset.name + " flag";
+      moveTip(e);
+      tip.classList.add("show");
+      tip.setAttribute("aria-hidden", "false");
+    });
+    g.addEventListener("mousemove", moveTip);
+    g.addEventListener("mouseleave", () => {
+      if (activeCountry !== g) return;
+      tip.classList.remove("show");
+      tip.setAttribute("aria-hidden", "true");
+      activeCountry = null;
+      if (hint) hint.classList.add("show");
+    });
+  });
+})().catch(err => {
+  document.getElementById("loading").textContent = "Could not load map: " + err.message;
+  console.error(err);
+});
+</script>
+</body>
+</html>
